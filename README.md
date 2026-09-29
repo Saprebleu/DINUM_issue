@@ -1,5 +1,13 @@
 # Integrate cryptographic and visual signatures to PDFs
 
+This issue follows up on a need raised during the hackathon co-organised by DINUM and École 42 in September 2026: Drive users cannot sign PDF documents directly in Drive.
+
+Public agents regularly need to sign documents such as contracts, agreements and certificates. Today, they have to download the PDF, sign it with another tool, and upload it again. This breaks the workflow and gives no guarantee about the signature's validity.
+
+This issue proposes a solution to sign PDFs from Drive in two complementary ways:
+- **visually**: each signer places their handwritten signature (PNG image) and their name on the document;
+- **cryptographically**: the server signs the PDF in the PAdES-B-T format, one of the electronic signature formats recognised by the European eIDAS regulation, with a trusted time-stamp.
+
 ## I. Cryptographic signature
 
 In 2016, ETSI, the European standards body for telecommunications, published a set of standards for electronic signatures, electronic seals, time-stamps and the companies that provide these services. These standards put into practice the requirements of eIDAS, the EU regulation on electronic signatures.
@@ -27,7 +35,7 @@ Once the signer has obtained their digital certificate and opened an account wit
 > [!NOTE]
 > **PAdES signature validators:** [Adobe Acrobat Reader](https://get.adobe.com/reader/) (signature panel), the European Commission's [DSS demo validator](https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/validation), and [VerifierSignature.fr](https://verifiersignature.fr/) (private service). Online validators require uploading the document: do not use them with confidential files.
 >
-> **La Suite numérique's Driver** is a self-hosted tool, run by a dedicated public team (comparable to a small company) and provided to public agents. Each administrative service will purchase its own certificate from a trusted Certification Authority (CA) and its own TSA account. Agents will then sign documents on behalf of their service: the certificate is issued by the CA to the service, not to individual agents. In eIDAS terms, this is an **electronic seal**: it guarantees that the document comes from the service and has not been modified since. To know which agent applied the seal, the application will restrict who can seal documents (access control) and keep a log of every signature.
+> **La Suite numérique's Drive** is a self-hosted tool, run by a dedicated public team (comparable to a small company) and provided to public agents. Each administrative service will purchase its own certificate from a trusted Certification Authority (CA) and its own TSA account. Agents will then sign documents on behalf of their service: the certificate is issued by the CA to the service, not to individual agents. In eIDAS terms, this is an **electronic seal**: it guarantees that the document comes from the service and has not been modified since. To know which agent applied the seal, the application will restrict who can seal documents (access control) and keep a log of every signature.
 
 > [!WARNING]
 > During development, we will use free public TSAs and a self-signed X.509 certificate, so validators will report test signatures as untrusted. The server application will nevertheless fully comply with the PAdES-B-T format, so that signatures become valid in production, once a certificate issued by a trusted CA and a production TSA are in place.
@@ -88,7 +96,7 @@ These permissions are set by a certification signature (DocMDP), which must be t
 
 To combine a visual signature with a PAdES-B-T signature, the two steps are handled separately.
 
-**Visual signature (by each signatory, in the browser).** Each signatory places their visual signature from their personal space in La Suite numérique's Driver:
+**Visual signature (by each signatory, in the browser).** Each signatory places their visual signature from their personal space in La Suite numérique's Drive:
 
 1. They open the document in the built-in PDF viewer (react-pdf).
 2. Using additional JavaScript libraries, they choose where to place their signature on the page.
@@ -163,3 +171,51 @@ Each signer should also be able to see all the documents they have signed, in a 
 > - **the latest version**: the document with all the signatures collected so far, including the final one once the workflow is complete.
 >
 > Both can be offered: the version they signed, with a link to the latest version.
+
+## VI. Step-by-step implementation in Drive
+
+### 1. pyHanko as a Django app
+
+- Add a Django app that wraps pyHanko. The service's certificate and private key are stored on the server, outside the code repository (file path and password passed as environment variables); in production, they should be kept differently. The TSA URL is part of the app settings.
+- Add a "Sign" action on PDF files: the owner chooses the signers and their order, and only these signers can sign.
+- Implement option A or option B first (see above).
+- Check each signed PDF automatically with pyHanko's validation in the test suite, or manually with the validators listed above.
+
+### 2. Visual signature overlay
+
+- Add JavaScript / React libraries to place and resize each signer's visual signature on top of the document in the PDF viewer.
+- Store each visual signature in the database, linked to its PDF (ref. the data model above).
+- Check that the signature box is correctly sent to the server and drawn into the PDF by pyHanko, including on mobile devices and with rotated pages.
+- Test with several signers.
+
+### 3. Workflow features
+
+- Data model: signature requests, signers and visual signatures.
+- E-mail notifications to signers.
+- Tracking of the signature workflow for owners and signers.
+- eIDAS level check at signing time.
+
+> [!IMPORTANT]
+> - Should we submit Figma mockups for the new screens ("Signature tracking" and "Documents I signed") before implementing them? Is this required or recommended in this project?
+>
+> - **How can we prepare for e-mail notifications during development phase?**
+
+### 4. Administrator's form for certificates and TSA uploading
+
+An administrator configures, for each administrative service:
+- the service's X.509 certificate (and its CA chain);
+- the matching private key, or, in production, a reference to the key stored in an HSM or a remote signing service?
+- the TSA URL and its credentials.
+
+Users never see or download these elements: the server uses them each time a user of the service signs a document.
+
+> [!IMPORTANT]
+> The private key is the most sensitive element of the platform. If it is uploaded through this form, it must be stored encrypted, be accessible only to administrators, never be displayed again after upload, and every change must be logged.
+>
+> **How can we prepare for this during development phase?**
+
+### 5. Translation of then newly added text
+
+ **How to proceed?**
+
+
