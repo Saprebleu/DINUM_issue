@@ -66,13 +66,23 @@ These permissions are set by a certification signature (DocMDP), which must be t
 
 ### Our approach for documents with several signatures:
 
+#### Option A : the number and order of signers is known in advance:
+
 1. The **first and intermediate signatures** are regular approval signatures.
-2. The **last signature** locks the document (**P=1**), so that no further changes are not allowed.
+2. The **last signature** locks the document (**P=1**), so that no further changes are allowed.
+(Each signature has been preceeded by a graphical modification of the PDF)
+
+#### Option B : the number and order of signers is unknown:
+
+1. Once all the graphical signatures are applied to the PDF (also with pyHanko).
+2. The **first signature** has **P=2** permission: only further signatures are allowed (no graphical modification).
+3. The **intermediate signatures** are regular approval signatures.
+4. The **last signature** locks the document (**P=1**), so that no further changes are allowed.
 
 > [!NOTE]
-> Before asking several users to sign a document, the application must know the list and order of signatories, so that only the last signature applies the P=1 lock. If there is a single signatory, their signature can certify the document directly with P=1.
+> Before asking several users to sign a document, the application must know the list and order of signatories, so that only the last signature applies the P=1 lock. If there is a single signatory, their signature can certify the document directly with P=1 (option A).
 >
-> If the number of signatories is not known in advance, the document can be locked afterwards by a final seal applied by the service once all signatures are collected.
+> If the number of signatories is not known in advance (option B), the document can be locked afterwards by a final seal applied by the service once all signatures are collected.
 
 ## III. Combining visual and cryptographic signatures
 
@@ -83,7 +93,7 @@ To combine a visual signature with a PAdES-B-T signature, the two steps are hand
 1. They open the document in the built-in PDF viewer (react-pdf).
 2. Using additional JavaScript libraries, they choose where to place their signature on the page.
 3. The signature box contains their handwritten signature as a PNG image, which they can resize by hand.
-4. The name shown in the box (full name or initials) is controlled by the server: signatories can only use the first name(s) and last name linked to their user account. They cannot type a different name.
+4. The name shown in the box (full name or initials) is controlled by the server: signatories can only use the first and last name(s) linked to their user account. They cannot type a different name.
 
 **Cryptographic signature (by the server).** The PAdES-B-T signature is then applied by the server (after recieving signature position inside the PDF, its content, size, etc.), as described in the two workflows below: each cryptographic signature will contain its signer's information.
 
@@ -100,10 +110,10 @@ To combine a visual signature with a PAdES-B-T signature, the two steps are hand
 
 ### Two options to combine visual and cryptographic signatures
 
-As explained above, only permissions P=1 and P=2 are acceptable for contracts. pyHanko writes them into the PDF to prevent further changes. It can also sign without setting any permission, which is less restrictive for the following signatures.
+As explained above, only permissions P=1 and P=2 are acceptable for contracts. pyHanko writes them into the PDF to prevent/limit further changes. It can also sign without setting any permission, which is less restrictive for the following signatures.
 
-We must however distinguish two main cases:
+We must however distinguish two main cases (discussed above):
 
-1. Each signer adds their visual signature to the PDF, which the server then signs with PAdES-B-T. In this case, no P=2 certification is used: once a document is certified with P=2, adding a new visual signature field counts as a forbidden change, and the certification signature is reported as invalid. Instead, each signature is a regular approval signature, and only the last signature locks the document with P=1:
+1. Option A: each signer adds their visual signature to the PDF, which the server then signs with PAdES-B-T. In this case, no P=2 certification is used, because once a document is certified with P=2, adding a new visual signature field counts as a forbidden change, and the certification signature is reported as invalid. Instead, each signature is a regular approval signature, and only the last signature locks the document with P=1:
 <img width="1800" height="1400" alt="workflow1-option-a-sealed-visual-signatures" src="https://github.com/user-attachments/assets/6bc5d728-59b5-4b23-8b8b-fe7e8f2e6aaf" />
 
