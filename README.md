@@ -196,7 +196,7 @@ Each signer should also be able to see all the documents they have signed, in a 
 - eIDAS level check at signing time.
 
 > [!IMPORTANT]
-> - Should we submit Figma mockups for the new screens ("Signature tracking" and "Documents I signed") before implementing them? Is this required or recommended in this project?
+> - Should we submit Figma mockups for the new screens ("Signature tracking" and "Documents I signed") before implementing them, or should we implement them first then wait to be labelled with "need-design"?
 >
 > - **How can we prepare for e-mail notifications during development phase?**
 
@@ -216,6 +216,6 @@ Users never see or download these elements: the server uses them each time a use
 
 ### 5. Translation of then newly added text
 
- **How to proceed?**
+ **Crowdin**
 
 
