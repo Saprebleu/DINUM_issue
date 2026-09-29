@@ -1,1 +1,109 @@
-# DINUM_issue
+# Integrate cryptographic and visual signatures to PDFs
+
+## I. Cryptographic signature
+
+In 2016, ETSI, the European standards body for telecommunications, published a set of standards for electronic signatures, electronic seals, time-stamps and the companies that provide these services. These standards put into practice the requirements of eIDAS, the EU regulation on electronic signatures.
+
+For PDF files, ETSI defines a signature format called PAdES. It comes in four levels, each one adding something to the previous one:
+
+- **B-B**: the basic signature;
+- **B-T**: the signature plus a trusted time-stamp;
+- **B-LT**: adds the data needed to check the signature later;
+- **B-LTA**: adds regular time-stamps so the signature can be checked for many years.
+
+In this issue, we only offer PAdES-B-T signatures. What makes them special is the time-stamp: an independent organisation certifies the exact date and time the document was signed. This date can be trusted, unlike the date set on the signer's own computer.
+
+A PAdES-B-T signature needs two things:
+
+- a digital certificate (X.509 format) issued by a Certification Authority (CA), which confirms who the signer is;
+- a Time-Stamping Authority (TSA), which provides the trusted date and time.
+
+### How does it work?
+
+Once the signer has obtained their digital certificate and opened an account with a TSA, they can sign PDFs with their private key:
+
+<img width="700" alt="pades-bt-keys-certificate-timestamp" src="https://github.com/user-attachments/assets/be54e723-d51a-40f5-b662-b1f53460ffab" />
+
+> [!NOTE]
+> **PAdES signature validators:** [Adobe Acrobat Reader](https://get.adobe.com/reader/) (signature panel), the European Commission's [DSS demo validator](https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/validation), and [VerifierSignature.fr](https://verifiersignature.fr/) (private service). Online validators require uploading the document: do not use them with confidential files.
+>
+> **La Suite numérique's Driver** is a self-hosted tool, run by a dedicated public team (comparable to a small company) and provided to public agents. Each administrative service will purchase its own certificate from a trusted Certification Authority (CA) and its own TSA account. Agents will then sign documents on behalf of their service: the certificate is issued by the CA to the service, not to individual agents. In eIDAS terms, this is an **electronic seal**: it guarantees that the document comes from the service and has not been modified since. To know which agent applied the seal, the application will restrict who can seal documents (access control) and keep a log of every signature.
+
+> [!WARNING]
+> During development, we will use free public TSAs and a self-signed X.509 certificate, so validators will report test signatures as untrusted. The server application will nevertheless fully comply with the PAdES-B-T format, so that signatures become valid in production, once a certificate issued by a trusted CA and a production TSA are in place.
+
+### Why choose pyHanko as a server-side signing tool?
+
+pyHanko is an open-source Python library (MIT licence) for signing and validating PDFs.
+
+- **PAdES-B-T signatures**: given a certificate issued by a CA and a TSA URL, it signs the PDF with the service's private key and embeds the time-stamp.
+- **Flexible key storage**: the key can be a file, a hardware security module (HSM) or a remote signing service.
+- **Visible signatures**: it can add a signature box (image and text) at a chosen position, protected by the signature.
+- **Incremental signing (several signatures)**: new data is appended to the file, so existing signatures stay valid. Document locking (DocMDP) is also supported.
+- **Django-friendly**: it is pure Python, so it fits into a dedicated Django app, and its asynchronous API works well in background tasks such as Celery.
+
+#### Known pyHanko issues
+
+The [known issues](https://docs.pyhanko.eu/en/latest/known-issues.html) concern validating PDFs with comments added after signing (we only sign), basic signature appearances (we draw the signature box ourselves), some command-line features (we use the Python API), and PDF/A and PDF/UA files (not required for our documents).
+
+## II. Incremental signing (several signatures)
+
+A PAdES signature protects the exact bytes of the document at the time of signing.
+
+- **Rewriting the file breaks the signature.** This happens when an editor re-saves the whole PDF, even with no visible change.
+- **Appending changes keeps it intact.** Changes added as an incremental update (new data added at the end of the file) leave existing signatures cryptographically intact. Validators still inspect what was added, and accept or reject it **according to the permissions set by the first signer**.
+
+These permissions are set by a certification signature (DocMDP), which must be the first signature of the document. There are three levels ([ISO 32000-1, §12.8.2.2](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf)):
+
+| Level | Changes allowed after certification |
+|---|---|
+| **P=1** | None |
+| **P=2** | Filling in forms and adding signatures |
+| **P=3** | Same as P=2, plus annotations (comments, stamps, etc.) |
+
+> [!WARNING]
+> P=3 is risky: [research by PDF Insecurity](https://pdf-insecurity.org/signature/certification.html) shows that annotations can be used to change what a certified document displays without invalidating the certification. This is the *Evil Annotation Attack*. P=3 should therefore not be used for contracts.
+
+### Our approach for documents with several signatures:
+
+1. The **first and intermediate signatures** are regular approval signatures.
+2. The **last signature** locks the document (**P=1**), so that no further changes are not allowed.
+
+> [!NOTE]
+> Before asking several users to sign a document, the application must know the list and order of signatories, so that only the last signature applies the P=1 lock. If there is a single signatory, their signature can certify the document directly with P=1.
+>
+> If the number of signatories is not known in advance, the document can be locked afterwards by a final seal applied by the service once all signatures are collected.
+
+## III. Combining visual and cryptographic signatures
+
+To combine a visual signature with a PAdES-B-T signature, the two steps are handled separately.
+
+**Visual signature (by each signatory, in the browser).** Each signatory places their visual signature from their personal space in La Suite numérique's Driver:
+
+1. They open the document in the built-in PDF viewer (react-pdf).
+2. Using additional JavaScript libraries, they choose where to place their signature on the page.
+3. The signature box contains their handwritten signature as a PNG image, which they can resize by hand.
+4. The name shown in the box (full name or initials) is controlled by the server: signatories can only use the first name(s) and last name linked to their user account. They cannot type a different name.
+
+**Cryptographic signature (by the server).** The PAdES-B-T signature is then applied by the server (after recieving signature position inside the PDF, its content, size, etc.), as described in the two workflows below: each cryptographic signature will contain its signer's information.
+
+> [!WARNING]
+> **Rotated pages.** The signature box must be drawn upright as the signer sees it, which requires handling two cases:
+> - **Rotation in the viewer** (react-pdf `rotate` prop): reset the rotation to 0 and hide the rotate buttons while the signer places their signature. Otherwise, the box is converted to PDF coordinates with swapped width and height, and its content no longer matches the preview.
+> - **Rotation in the PDF itself** (`/Rotate` entry of the page, common with scanned documents): pyHanko draws the signature appearance in the unrotated page space, so the signature would appear sideways. The server must read the page's `/Rotate` value (0, 90, 180 or 270) and draw the signature box rotated accordingly before signing.
+>
+> **Mobile devices.** Signature placement must be tested on phones and tablets:
+> - dragging and resizing the box with touch gestures;
+> - small screens and pinch-to-zoom, which change the display scale used to convert the box position to PDF coordinates;
+> - adding the PNG signature from a mobile device;
+> - performance with long or heavy PDFs.
+
+### Two options to combine visual and cryptographic signatures
+
+As explained above, only permissions P=1 and P=2 are acceptable for contracts. pyHanko writes them into the PDF to prevent further changes. It can also sign without setting any permission, which is less restrictive for the following signatures.
+
+We must however distinguish two main cases:
+
+1. Each signer adds their visual signature to the PDF, which the server then signs with PAdES-B-T. In this case, no P=2 certification is used: once a document is certified with P=2, adding a new visual signature field counts as a forbidden change, and the certification signature is reported as invalid. Instead, each signature is a regular approval signature, and only the last signature locks the document with P=1:
+<img width="1800" height="1400" alt="workflow1-option-a-sealed-visual-signatures" src="https://github.com/user-attachments/assets/6bc5d728-59b5-4b23-8b8b-fe7e8f2e6aaf" />
+
