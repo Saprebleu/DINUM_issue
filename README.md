@@ -114,6 +114,52 @@ As explained above, only permissions P=1 and P=2 are acceptable for contracts. p
 
 We must however distinguish two main cases (discussed above):
 
-1. Option A: each signer adds their visual signature to the PDF, which the server then signs with PAdES-B-T. In this case, no P=2 certification is used, because once a document is certified with P=2, adding a new visual signature field counts as a forbidden change, and the certification signature is reported as invalid. Instead, each signature is a regular approval signature, and only the last signature locks the document with P=1:
+1. **Option A: the number of signers is known in advance**. Each signer adds their visual signature to the PDF, which the server then signs with PAdES-B-T. In this case, no P=2 certification is used, because once a document is certified with P=2, adding a new visual signature field counts as a forbidden change, and the certification signature is reported as invalid. Instead, each signature is a regular approval signature, and only the last signature locks the document with P=1:
 <img width="1800" height="1400" alt="workflow1-option-a-sealed-visual-signatures" src="https://github.com/user-attachments/assets/6bc5d728-59b5-4b23-8b8b-fe7e8f2e6aaf" />
+<br>
 
+2. **Option B: the number of signers is not known in advance**. Each signer places their visual signature in the browser; it is stored in the database, with its position, size, PNG, name and date, and displayed as an overlay on top of the original PDF, which is never modified. When the document is printed, downloaded or finalised, the browser sends the ordered list of visual signatures to the server. The server makes a copy of the PDF, creates one signature field per signer, draws all visual signatures into it, and then seals it in signing order: the first signature certifies the document with P=2, the intermediate ones are approval signatures, and the last one locks it with P=1. Because all signature fields are created together with the P=2 certification, the following signatures only fill in existing fields, which P=2 allows. The drawback concerns dates: only the browser dates show when each signer actually placed their signature, while all PAdES-B-T time-stamps are set at finalisation time. Here, the time-stamp means "the date on which the service certifies that it has checked all signatures":
+<img width="1800" height="1600" alt="Workflo2-optionB-all-signatures-at-once" src="https://github.com/user-attachments/assets/da2f72e5-e3fb-482f-acfa-8f0b942465c7" />
+<br>
+
+> [!NOTE]
+> | | Option A: sign as you go | Option B: collect, then seal |
+> |---|---|---|
+> | **Pros** | Each PAdES-B-T time-stamp shows when that person signed.<br>The signed PDF is the only file: no copy to manage. | Any number of signers, not known in advance.<br>Full P=2 protection during sealing. |
+> | **Cons** | No P=2 protection between signatures: changes are only reported, not forbidden.<br>The last signer must be known to apply the P=1 lock. | All time-stamps share the finalisation date; signing dates are only declared by the application.<br>A copy of the PDF must be kept alongside the original. |
+
+> [!WARNING]
+> We need to decide now how the visual signatures are stored and linked to their PDF. Option B depends on it entirely, and option A needs it for the signature log. Relational tables in Django's database seem the natural choice, for example:
+> - **SignatureRequest**: the document (and its exact version, identified by its SHA-256), the initiator, the status (in progress, finalised) and the finalised PDF.
+> - **Signer**: one row per signer, with their user account, their position in the signing order and their status (pending, signed, declined).
+> - **VisualSignature**: page, position, size, name format, PNG reference, date, and the eIDAS level of the login.
+>
+> The PNG images themselves should be kept in the same file storage as the documents, with only their reference stored in the database.
+
+## IV. eIDAS levels and e-mail notifications
+
+Two additional features can be added. The first one is restrictive: it strengthens the control over who can sign. The second one adds convenience: it notifies each signer by e-mail when a document is waiting for their signature.
+
+**eIDAS level of assurance.** The level at which the user logged in is provided in the `acr` claim of the ID token returned by ProConnect (for example `eidas1` for a password-only login, or `eidas2` / `-mfa` values when multi-factor authentication was used). The application can read this value from the user's session and refuse to let users sign if their login does not meet the required level.
+
+> [!NOTE]
+> For more security, signing can be restricted to users who logged in with multi-factor authentication. The authentication level can also be recorded in the signature log, next to the agent's name.
+
+> [!WARNING]
+> E-mail notifications and the eIDAS level check must be planned during development, so that they are ready for production.
+
+## V. Tracking the signature workflow
+
+The owner of a document should be able to follow the signatures they requested. By opening the document, they see the list of requested signers and, for each one:
+- whether they have signed, are still pending, or have declined;
+- the date of their signature;
+- the eIDAS level of their login when they signed (if several levels are allowed).
+
+Each signer should also be able to see all the documents they have signed, in a "Documents I signed" list. This gives them their own record, which they can use to check what was signed on their behalf.
+
+> [!WARNING]
+> We must decide which version of the document appears in the "Documents I signed" list of a first or intermediate signer:
+> - **the version they signed**: exactly the document as it was when they signed, but without the signatures added after them;
+> - **the latest version**: the document with all the signatures collected so far, including the final one once the workflow is complete.
+>
+> Both can be offered: the version they signed, with a link to the latest version.
